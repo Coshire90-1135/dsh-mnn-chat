@@ -1,0 +1,22 @@
+# dsh-mnn-chat：只新增自己的插件行，不替换任何官方 DSH 组件。
+#
+# 装好插件后（见 README），把下面这一段里的 baseURL / models 改成你自己的
+# MNN Chat 服务地址与模型名即可。整行也可以直接写进
+# $DSH_HOME/profiles/<profile>/cordis.yml。
+- insert:
+    - id: mnn-chat
+      name: dsh-mnn-chat
+      config:
+        # 手机端 MNN Chat 的 HTTP 服务地址。App 里开启「API 服务」后会显示
+        # 形如 http://192.168.1.23:8080 的地址；填到 /v1 或只填到端口都能识别。
+        baseURL: http://127.0.0.1:8080
+        # MNN Chat 本地服务通常不校验 Key；留空即不带 Authorization 头。
+        # 需要时也可以写到 DSH 凭据里：/dsh-mnn-chat/probe 会告诉你解析结果。
+        # apiKeyEnv: MNN_CHAT_API_KEY
+        displayName: MNN Chat（手机端）
+        # 手机上加载的模型名。以 App 里显示的模型 ID 为准，多个用逗号分隔
+        # 或写成数组；/dsh-mnn-chat/probe 可以直接问出服务端模型列表。
+        models:
+          - Qwen3-4B
+        contextWindow: 32768
+        maxTokens: 8192

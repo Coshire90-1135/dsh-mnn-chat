@@ -1,0 +1,2504 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OpenAI/Anthropic中转站</title>
+<style>
+/* ============================== 主题变量 ============================== */
+:root{
+  --bg:#0e1014; --panel:#14171d; --panel-2:#1a1e26; --panel-3:#222733;
+  --border:#272c37; --border-soft:#1f242e;
+  --text:#e7eaf0; --text-dim:#98a1b3; --text-faint:#6b7488;
+  --accent:#6d7cff; --accent-2:#a06bff; --accent-soft:rgba(109,124,255,.14);
+  --user-bubble:linear-gradient(135deg,#38407a,#4a3d7d);
+  --ok:#3ecf8e; --warn:#f0b429; --err:#ff6b6b;
+  --code-bg:#0b0d11;
+  --shadow:0 8px 32px rgba(0,0,0,.45);
+  --radius:14px;
+  color-scheme:dark;
+}
+html[data-theme="light"]{
+  --bg:#f6f7f9; --panel:#ffffff; --panel-2:#f2f4f7; --panel-3:#e9ecf2;
+  --border:#e0e4ea; --border-soft:#eceff3;
+  --text:#161a21; --text-dim:#5d6675; --text-faint:#8b93a3;
+  --accent:#4f5fe0; --accent-2:#8b4fe0; --accent-soft:rgba(79,95,224,.10);
+  --user-bubble:linear-gradient(135deg,#4f5fe0,#7a4fd6);
+  --ok:#12925f; --warn:#a86a00; --err:#d64545;
+  --code-bg:#f3f5f8;
+  --shadow:0 8px 28px rgba(20,30,60,.10);
+  color-scheme:light;
+}
+
+/* ============================== 基础 ============================== */
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased; overflow:hidden;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--panel-3);border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#39404f;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+.hidden{display:none !important}
+
+/* ============================== 布局 ============================== */
+#app{display:flex;height:100vh;height:100dvh}
+
+/* ---------- 侧栏（可收起的侧边页） ---------- */
+.sidebar{
+  width:264px;flex:none;overflow:hidden;
+  background:var(--panel);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;min-height:0;
+  transition:width .24s ease,border-color .24s ease;
+}
+/* 子元素保持固定宽度：收起时是「裁切」而不是「挤压」，文字不会重排抖动 */
+.sidebar>*{min-width:264px}
+@media (min-width:821px){
+  #app.collapsed .sidebar{width:0;border-right-color:transparent}
+}
+.brand{display:flex;align-items:center;gap:10px;padding:16px 16px 12px}
+.logo{
+  width:30px;height:30px;border-radius:9px;flex:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px;
+  box-shadow:0 4px 14px var(--accent-soft);
+}
+.brand-name{font-weight:700;letter-spacing:.2px}
+.brand-sub{font-size:11px;color:var(--text-faint);margin-top:-3px}
+.side-pad{padding:0 12px}
+.btn-new{
+  width:100%;display:flex;align-items:center;justify-content:center;gap:7px;
+  padding:10px;border-radius:11px;font-weight:600;font-size:14px;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;
+  box-shadow:0 4px 16px var(--accent-soft);transition:filter .15s,transform .1s;
+}
+.btn-new:hover{filter:brightness(1.08)}
+.btn-new:active{transform:scale(.985)}
+.conv-list{flex:1;overflow-y:auto;padding:12px 8px;min-height:0}
+.conv-group{font-size:11px;font-weight:600;color:var(--text-faint);padding:8px 10px 4px;letter-spacing:.4px}
+.conv{
+  display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;
+  cursor:pointer;font-size:13.5px;color:var(--text-dim);position:relative;
+}
+.conv:hover{background:var(--panel-2);color:var(--text)}
+.conv.active{background:var(--accent-soft);color:var(--text);font-weight:600}
+.conv-title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv-del{
+  opacity:0;flex:none;width:20px;height:20px;border-radius:6px;color:var(--text-faint);
+  display:grid;place-items:center;font-size:14px;line-height:1;
+}
+.conv:hover .conv-del{opacity:1}
+.conv-del:hover{background:var(--panel-3);color:var(--err)}
+.side-foot{border-top:1px solid var(--border-soft);padding:10px 12px;display:flex;gap:8px}
+.side-foot button{
+  flex:1;padding:8px;border-radius:9px;font-size:13px;color:var(--text-dim);
+  display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s;
+}
+.side-foot button:hover{background:var(--panel-2);color:var(--text)}
+
+/* ---------- 主区 ---------- */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.topbar{
+  display:flex;align-items:center;gap:12px;padding:10px 16px;
+  border-bottom:1px solid var(--border-soft);background:var(--panel);
+  backdrop-filter:saturate(180%) blur(12px);flex:none;min-height:56px;
+}
+.topbar-title{flex:1;min-width:0;font-weight:600;font-size:14.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:9px;
+  background:var(--panel-2);border:1px solid var(--border);font-size:12.5px;
+  color:var(--text-dim);transition:border-color .15s,color .15s;max-width:230px;
+}
+.chip:hover{border-color:var(--accent);color:var(--text)}
+.chip b{font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--ok)}
+.dot.anthropic{background:#d97757}
+.icon-btn{
+  width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+  color:var(--text-dim);transition:background .15s,color .15s;flex:none;
+}
+.icon-btn:hover{background:var(--panel-2);color:var(--text)}
+
+/* ---------- 消息区 ---------- */
+.scroll{flex:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column}
+.stream{width:100%;flex:none;max-width:840px;margin:0 auto;padding:26px 22px 8px;display:flex;flex-direction:column;gap:22px}
+
+.msg{display:flex;gap:12px;animation:fade .28s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.msg.user{justify-content:flex-end}
+.msg.user .body{max-width:82%}
+.bubble{
+  background:var(--user-bubble);color:#fff;padding:11px 15px;border-radius:16px 16px 4px 16px;
+  white-space:pre-wrap;word-break:break-word;box-shadow:0 2px 12px rgba(0,0,0,.18);
+}
+.avatar{
+  width:28px;height:28px;border-radius:9px;flex:none;margin-top:2px;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  display:grid;place-items:center;color:#fff;font-size:11px;font-weight:800;
+}
+.msg.assistant .body{flex:1;min-width:0}
+.msg-actions{display:flex;gap:2px;margin-top:8px;opacity:0;transition:opacity .15s}
+.msg:hover .msg-actions{opacity:1}
+.msg-actions button{
+  width:30px;height:30px;padding:0;border-radius:8px;color:var(--text-faint);
+  display:inline-flex;align-items:center;justify-content:center;
+  transition:background .15s,color .15s;
+}
+.msg-actions button svg{width:16px;height:16px;display:block}
+.msg-actions button:hover{background:var(--panel-2);color:var(--text)}
+.msg-actions .act-up.on{color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,transparent)}
+.msg-actions .act-down.on{color:var(--err);background:color-mix(in srgb,var(--err) 15%,transparent)}
+/* 触屏没有 hover，操作栏要常显 */
+@media (hover:none){.msg-actions{opacity:1}}
+
+.msg.err .err-box{
+  border:1px solid color-mix(in srgb,var(--err) 45%,transparent);
+  background:color-mix(in srgb,var(--err) 10%,transparent);
+  color:var(--text);padding:11px 14px;border-radius:11px;font-size:13.5px;
+  word-break:break-word;
+}
+.msg.err .err-box b{color:var(--err)}
+
+/* 思考过程 */
+details.think{
+  border:1px dashed var(--border);border-radius:11px;margin-bottom:10px;
+  background:var(--panel);overflow:hidden;
+}
+details.think>summary{
+  cursor:pointer;padding:8px 13px;font-size:12.5px;color:var(--text-dim);
+  font-weight:600;list-style:none;display:flex;align-items:center;gap:7px;
+}
+details.think>summary::-webkit-details-marker{display:none}
+details.think>summary::before{content:"\25B8";transition:transform .18s;display:inline-block}
+details.think[open]>summary::before{transform:rotate(90deg)}
+/* 思考进行中：不放内容，只让省略号一个一个亮起、全灭、再亮起 */
+details.think.live>summary{color:var(--accent)}
+details.think.live>summary .td{
+  display:inline-block;opacity:.15;
+  animation:thinkDot 1.6s ease-in-out infinite;
+}
+details.think.live>summary .td:nth-of-type(2){animation-delay:.16s}
+details.think.live>summary .td:nth-of-type(3){animation-delay:.32s}
+/* 「亮」的窗口要足够长（16%–52%）：否则前面那个点还没等后面点亮就开始变暗，
+   看起来只是波浪扫过，而不是「依次点亮 → 全亮 → 一起熄灭」。
+   错开 0.16s × 2 < 亮窗口，三点才有同时全亮的时刻。 */
+@keyframes thinkDot{
+  0%,7%{opacity:.15}
+  16%,52%{opacity:1}
+  64%,100%{opacity:.15}
+}
+.think-body{padding:0 14px 12px;font-size:13px;color:var(--text-dim);white-space:pre-wrap;word-break:break-word;border-top:1px solid var(--border-soft);padding-top:10px}
+
+/* 光标 */
+.caret{display:inline-block;width:7px;height:15px;background:var(--accent);border-radius:2px;
+  vertical-align:-2px;margin-left:2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* ---------- Markdown ---------- */
+.md{word-wrap:break-word;overflow-wrap:anywhere}
+.md>*:first-child{margin-top:0}
+.md>*:last-child{margin-bottom:0}
+.md p{margin:0 0 11px}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{margin:20px 0 10px;line-height:1.35;font-weight:700}
+.md h1{font-size:1.5em}.md h2{font-size:1.3em}.md h3{font-size:1.13em}
+.md h4,.md h5,.md h6{font-size:1em}
+.md ul,.md ol{margin:0 0 11px;padding-left:24px}
+.md li{margin:3px 0}
+.md a{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--accent-soft)}
+.md a:hover{border-bottom-color:var(--accent)}
+.md blockquote{margin:0 0 11px;padding:2px 0 2px 14px;border-left:3px solid var(--accent);
+  color:var(--text-dim);background:var(--accent-soft);border-radius:0 8px 8px 0;padding:8px 12px}
+.md hr{border:none;border-top:1px solid var(--border);margin:18px 0}
+.md img{max-width:100%;border-radius:10px;margin:6px 0;border:1px solid var(--border)}
+.md code{
+  background:var(--panel-3);padding:2px 6px;border-radius:5px;
+  font:13px/1.5 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color:var(--text);
+}
+.md pre{margin:0;padding:13px 15px;overflow-x:auto;background:var(--code-bg)}
+.md pre code{background:none;padding:0;font-size:12.8px;line-height:1.62;white-space:pre;color:var(--text)}
+.codeblock{border:1px solid var(--border);border-radius:11px;overflow:hidden;margin:0 0 12px;background:var(--code-bg)}
+.codeblock-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:6px 8px 6px 13px;background:var(--panel-2);border-bottom:1px solid var(--border);
+  font-size:11.5px;color:var(--text-faint);font-weight:600;letter-spacing:.3px;
+}
+.codeblock-head button{padding:3px 9px;border-radius:6px;font-size:11.5px;color:var(--text-dim)}
+.codeblock-head button:hover{background:var(--panel-3);color:var(--text)}
+.table-wrap{overflow-x:auto;margin:0 0 12px}
+.md table{border-collapse:collapse;font-size:13.5px;width:100%}
+.md th,.md td{border:1px solid var(--border);padding:7px 11px;text-align:left}
+.md th{background:var(--panel-2);font-weight:600}
+
+/* ---------- 空状态 ---------- */
+.empty{flex:1 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;padding:40px 22px;text-align:center}
+.empty .logo{width:54px;height:54px;border-radius:16px;font-size:24px;margin-bottom:8px}
+.empty h1{font-size:23px;margin:0;font-weight:700;letter-spacing:-.3px}
+.empty p{color:var(--text-dim);margin:0;font-size:14px;max-width:440px}
+.suggests{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:20px;max-width:600px}
+.suggest{
+  padding:9px 15px;border-radius:11px;background:var(--panel);border:1px solid var(--border);
+  font-size:13px;color:var(--text-dim);transition:border-color .15s,color .15s,transform .1s;
+}
+.suggest:hover{border-color:var(--accent);color:var(--text);transform:translateY(-1px)}
+
+/* ---------- 输入区 ---------- */
+.composer-wrap{flex:none;padding:12px 22px 18px;background:linear-gradient(to top,var(--bg) 62%,transparent)}
+.composer{max-width:840px;margin:0 auto;background:var(--panel);border:1px solid var(--border);
+  border-radius:var(--radius);box-shadow:var(--shadow);transition:border-color .18s}
+.composer:focus-within{border-color:var(--accent)}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;padding:11px 12px 0}
+.thumb{position:relative;width:62px;height:62px;border-radius:9px;overflow:hidden;
+  border:1px solid var(--border);background:var(--panel-2)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb button{
+  position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;
+  background:rgba(0,0,0,.72);color:#fff;font-size:12px;line-height:1;display:grid;place-items:center;
+}
+#input{
+  width:100%;border:none;outline:none;background:none;resize:none;
+  padding:14px 16px 4px;max-height:220px;min-height:26px;line-height:1.6;
+  font-size:15px;display:block;
+}
+#input::placeholder{color:var(--text-faint)}
+.composer-bar{display:flex;align-items:center;gap:6px;padding:6px 10px 10px;flex-wrap:wrap}
+.composer-bar .grow{flex:1}
+
+/* ---------- 思考模式 / 推理挡位 ---------- */
+.think-ctl{display:flex;align-items:center;gap:8px;min-width:0}
+.think-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:9px;
+  font-size:12.5px;color:var(--text-faint);border:1px solid transparent;
+  transition:background .15s,color .15s,border-color .15s;white-space:nowrap;
+}
+.think-btn:hover{background:var(--panel-2);color:var(--text)}
+.think-btn svg{width:14px;height:14px;flex:none}
+.think-btn.on{color:#c084fc;border-color:rgba(168,85,247,.45);background:rgba(168,85,247,.12)}
+.lvl{display:flex;align-items:center;gap:8px;min-width:0}
+.lvl b{font-size:11.5px;font-weight:600;color:var(--text-faint);min-width:46px;transition:color .2s}
+.lvl input[type=range]{
+  -webkit-appearance:none;appearance:none;background:transparent;
+  width:104px;height:16px;cursor:pointer;flex:none;margin:0;
+}
+.lvl input[type=range]::-webkit-slider-runnable-track{
+  height:4px;border-radius:3px;background:var(--panel-3);transition:background .2s,box-shadow .2s;
+}
+.lvl input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;
+  background:var(--text-dim);margin-top:-4px;transition:background .15s,box-shadow .2s;
+}
+.lvl input[type=range]:hover::-webkit-slider-thumb{background:var(--text)}
+.lvl input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:var(--panel-3)}
+.lvl input[type=range]::-moz-range-thumb{width:12px;height:12px;border:none;border-radius:50%;background:var(--text-dim)}
+
+/* max 挡：紫色炫彩轨道 */
+@keyframes irid{to{background-position:300% 0}}
+.lvl.max input[type=range]::-webkit-slider-runnable-track{
+  background:linear-gradient(90deg,#7c3aed,#c026d3,#6366f1,#a855f7,#7c3aed);
+  background-size:300% 100%;animation:irid 2.6s linear infinite;
+  box-shadow:0 0 10px rgba(168,85,247,.7);
+}
+.lvl.max input[type=range]::-moz-range-track{
+  background:linear-gradient(90deg,#7c3aed,#c026d3,#6366f1,#a855f7,#7c3aed);
+  background-size:300% 100%;animation:irid 2.6s linear infinite;
+  box-shadow:0 0 10px rgba(168,85,247,.7);
+}
+.lvl.max input[type=range]::-webkit-slider-thumb{background:#e9d5ff;box-shadow:0 0 9px rgba(168,85,247,.95)}
+.lvl.max input[type=range]::-moz-range-thumb{background:#e9d5ff;box-shadow:0 0 9px rgba(168,85,247,.95)}
+.lvl.max b{color:#c084fc;text-shadow:0 0 8px rgba(168,85,247,.6)}
+@media (prefers-reduced-motion:reduce){
+  .lvl.max input[type=range]::-webkit-slider-runnable-track,
+  .lvl.max input[type=range]::-moz-range-track{animation:none}
+  details.think.live>summary .td{animation:none;opacity:1}
+}
+.send{
+  width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;
+  transition:filter .15s,opacity .15s;
+}
+.send:hover{filter:brightness(1.1)}
+.send:disabled{opacity:.35;cursor:not-allowed;filter:none}
+.send.stop{background:var(--err);color:#fff}
+.hint{max-width:840px;margin:7px auto 0;font-size:11.5px;color:var(--text-faint);text-align:center}
+kbd{background:var(--panel-2);border:1px solid var(--border);border-radius:4px;
+  padding:1px 5px;font-size:10.5px;font-family:inherit}
+
+/* ============================== 弹窗 ============================== */
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(3px);
+  z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;animation:fade .18s}
+.modal{
+  background:var(--panel);border:1px solid var(--border);border-radius:16px;
+  width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;
+  box-shadow:var(--shadow);overflow:hidden;
+}
+.modal-head{display:flex;align-items:center;padding:16px 18px;border-bottom:1px solid var(--border-soft)}
+.modal-head h2{margin:0;font-size:16px;flex:1;font-weight:700}
+.modal-body{padding:18px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+.modal-foot{padding:13px 18px;border-top:1px solid var(--border-soft);display:flex;gap:9px;justify-content:flex-end}
+.field{display:flex;flex-direction:column;gap:6px}
+.field>label{font-size:12.5px;font-weight:600;color:var(--text-dim);display:flex;align-items:center;gap:6px}
+.field .desc{font-size:11.5px;color:var(--text-faint);line-height:1.5}
+input[type=text],input[type=password],input[type=number],select,textarea{
+  width:100%;padding:9px 11px;border-radius:9px;background:var(--panel-2);
+  border:1px solid var(--border);outline:none;font-size:13.5px;transition:border-color .15s;
+}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical;min-height:70px;line-height:1.55;font-family:inherit}
+select{cursor:pointer;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-faint) 50%),linear-gradient(135deg,var(--text-faint) 50%,transparent 50%);
+  background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;
+  background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:32px}
+.row{display:flex;gap:10px;align-items:flex-end}
+.row>*{flex:1;min-width:0}
+.seg{display:flex;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;padding:7px;border-radius:7px;font-size:13px;color:var(--text-dim);font-weight:600;transition:.15s}
+.seg button.on{background:var(--accent);color:#fff;box-shadow:0 2px 8px var(--accent-soft)}
+.mini{padding:9px 12px;border-radius:9px;background:var(--panel-2);border:1px solid var(--border);
+  font-size:12.5px;color:var(--text-dim);white-space:nowrap;transition:.15s}
+.mini:hover{border-color:var(--accent);color:var(--text)}
+.mini:disabled{opacity:.5;cursor:not-allowed}
+.check{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13.5px}
+.check input{width:16px;height:16px;accent-color:var(--accent);cursor:pointer;flex:none}
+.inline{display:flex;align-items:center;gap:9px}
+.inline input[type=range]{flex:1;accent-color:var(--accent)}
+.num{width:74px;flex:none;text-align:center}
+.note{font-size:11.5px;color:var(--text-faint);background:var(--panel-2);
+  border-left:3px solid var(--warn);border-radius:0 8px 8px 0;padding:9px 12px;line-height:1.6}
+.diag{
+  font:11.5px/1.65 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  background:var(--code-bg);border:1px solid var(--border);border-radius:9px;
+  padding:10px 12px;white-space:pre-wrap;word-break:break-word;color:var(--text-dim);
+  max-height:230px;overflow:auto;margin:0;
+}
+.grow-wrap{display:flex;gap:8px}
+.grow-wrap input{flex:1}
+.adv{border-top:1px solid var(--border-soft);padding-top:14px;display:flex;flex-direction:column;gap:16px}
+
+/* ============================== Toast ============================== */
+#toasts{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:100;
+  display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{background:var(--panel-3);border:1px solid var(--border);color:var(--text);
+  padding:9px 16px;border-radius:10px;font-size:13px;box-shadow:var(--shadow);animation:fade .2s;
+  max-width:80vw}
+
+/* ============================== 响应式 ============================== */
+@media (max-width:820px){
+  /* 窄屏：侧栏改为抽屉式浮层，不再占用布局宽度 */
+  #app{display:block}
+  .sidebar{position:fixed;inset:0 auto 0 0;width:264px;z-index:50;transform:translateX(-100%);
+    transition:transform .22s ease;box-shadow:var(--shadow)}
+  .sidebar.open{transform:none}
+  .main{height:100%}
+  .stream{padding:20px 14px 8px}
+  .composer-wrap{padding:10px 12px 14px}
+  .chip b{max-width:96px}
+  .msg.user .body{max-width:92%}
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ========================= 侧栏 ========================= -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo">⇄</div>
+      <div>
+        <div class="brand-name">OpenAI/Anthropic中转站</div>
+        <div class="brand-sub">本机 · 局域网 · 云端</div>
+      </div>
+    </div>
+    <div class="side-pad">
+      <button class="btn-new" id="btnNew"><span>＋</span> 新对话</button>
+    </div>
+    <div class="conv-list" id="convList"></div>
+    <div class="side-foot">
+      <button id="btnTheme" title="切换主题">◐ 主题</button>
+      <button id="btnSettings" title="设置">⚙ 设置</button>
+    </div>
+  </aside>
+
+  <!-- ========================= 主区 ========================= -->
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn" id="btnMenu" title="菜单">☰</button>
+      <div class="topbar-title" id="topTitle">新对话</div>
+      <button class="chip" id="chipModel" title="点击打开设置">
+        <span class="dot" id="chipDot"></span>
+        <b id="chipModelName">—</b>
+      </button>
+      <button class="icon-btn" id="btnExport" title="导出为 Markdown">⬇</button>
+      <button class="icon-btn" id="btnSettings2" title="设置">⚙</button>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <div class="empty" id="empty">
+        <div class="logo">⇄</div>
+        <h1>开始一段对话</h1>
+        <p>纯前端的双协议对话台：可接 OpenAI 与 Anthropic 官方接口，也可接手机上的本地模型。密钥只保存在你自己的浏览器里。</p>
+        <div class="suggests" id="suggests"></div>
+      </div>
+      <div class="stream hidden" id="stream"></div>
+    </div>
+
+    <div class="composer-wrap">
+      <div class="composer">
+        <div class="thumbs hidden" id="thumbs"></div>
+        <textarea id="input" rows="1" placeholder="输入消息…  (Enter 发送 · Shift+Enter 换行)"></textarea>
+        <div class="composer-bar">
+          <button class="icon-btn" id="btnAttach" title="添加图片">🖼</button>
+          <button class="icon-btn" id="btnClear" title="清空当前对话">🗑</button>
+          <div class="think-ctl">
+            <button class="think-btn" id="btnThink" title="思考模式">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/>
+                <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>
+              </svg>思考
+            </button>
+            <div class="lvl hidden" id="lvl" title="推理挡位（仅界面效果）">
+              <input type="range" id="lvlRange" min="0" max="4" step="1" value="1"
+                     aria-label="推理挡位">
+              <b id="lvlName">medium</b>
+            </div>
+          </div>
+          <span class="grow"></span>
+          <button class="send" id="btnSend" title="发送">➤</button>
+        </div>
+      </div>
+      <div class="hint" id="hint">
+        <kbd>Enter</kbd> 发送 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行 · <kbd>Ctrl</kbd>+<kbd>K</kbd> 新对话
+      </div>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" multiple class="hidden">
+  </main>
+</div>
+
+<!-- ========================= 设置弹窗 ========================= -->
+<div class="mask hidden" id="settingsMask">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>设置</h2>
+      <button class="icon-btn" id="btnCloseSettings">✕</button>
+    </div>
+    <div class="modal-body">
+
+      <div class="field">
+        <label>服务商</label>
+        <div class="seg" id="segProvider">
+          <button data-v="openai">OpenAI</button>
+          <button data-v="anthropic">Anthropic</button>
+        </div>
+      </div>
+
+      <div class="field hidden" id="fieldQuick">
+        <label>快速配置 · 手机端模型</label>
+        <div class="grow-wrap">
+          <input type="text" id="fPhone" spellcheck="false" placeholder="手机 IP:端口，例如 192.168.1.23:8080">
+          <button class="mini" id="btnUsePhone">直连手机</button>
+        </div>
+        <button class="mini" id="btnUseGateway" style="margin-top:8px;width:100%">用本机网关（推荐，绕开 CORS）</button>
+        <div class="desc" id="quickDesc"></div>
+      </div>
+
+      <div class="field" id="fieldApiKind">
+        <label>OpenAI 接口类型</label>
+        <div class="seg" id="segApiKind">
+          <button data-v="chat">Chat Completions</button>
+          <button data-v="responses">Responses</button>
+        </div>
+        <div class="desc">Chat Completions 兼容性最好；Responses 是 OpenAI 较新的接口，原生支持推理强度与内置工具。</div>
+      </div>
+
+      <div class="field">
+        <label>API Base URL</label>
+        <input type="text" id="fBase" spellcheck="false" placeholder="https://api.openai.com/v1">
+        <div class="desc">可填入任意兼容代理地址。若填的是完整端点（以 /chat/completions 等结尾）会直接使用。</div>
+      </div>
+
+      <div class="field">
+        <label>API Key</label>
+        <div class="grow-wrap">
+          <input type="password" id="fKey" spellcheck="false" autocomplete="off" placeholder="sk-...">
+          <button class="mini" id="btnShowKey">显示</button>
+        </div>
+        <div class="desc">仅保存在本机 localStorage，请求由浏览器直接发往服务商，不经任何第三方服务器。</div>
+      </div>
+
+      <div class="field">
+        <label>模型</label>
+        <div class="grow-wrap">
+          <input type="text" id="fModel" spellcheck="false" list="modelList" placeholder="gpt-5.5">
+          <button class="mini" id="btnFetchModels">拉取列表</button>
+          <button class="mini" id="btnTest">测试连接</button>
+        </div>
+        <datalist id="modelList"></datalist>
+        <pre class="diag hidden" id="diagBox"></pre>
+        <div class="desc" id="modelDesc">模型名可直接手写。本地服务一般不校验该字段，随便填也可以。「测试连接」会实际发一次请求，并把失败原因写在上面。</div>
+      </div>
+
+      <div class="field">
+        <label>系统提示词</label>
+        <textarea id="fSystem" placeholder="你是一个乐于助人的助手…"></textarea>
+      </div>
+
+      <div class="field">
+        <label>温度 <span class="desc" id="tempVal">0.7</span></label>
+        <div class="inline">
+          <input type="range" id="fTemp" min="0" max="2" step="0.05">
+          <input type="number" class="num" id="fTempNum" min="0" max="2" step="0.05">
+        </div>
+      </div>
+
+      <div class="field">
+        <label>最大输出 tokens</label>
+        <input type="number" id="fMax" min="1" max="200000" step="256">
+      </div>
+
+      <div class="field" id="fieldEffort">
+        <label>推理强度 reasoning effort</label>
+        <select id="fEffort">
+          <option value="">默认（不传）</option>
+          <option value="none">none</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="xhigh">xhigh</option>
+        </select>
+        <div class="desc">GPT-5.5 系列支持 none/low/medium/high/xhigh；effort ≥ medium 时温度会被忽略。</div>
+      </div>
+
+      <div class="field" id="fieldThinking">
+        <label>扩展思考预算 thinking budget</label>
+        <input type="number" id="fThink" min="0" step="512">
+        <div class="desc">大于 0 时启用 Claude 扩展思考（会自动把温度设为 1 并抬高 max_tokens）。</div>
+      </div>
+
+      <div class="adv">
+        <label class="check"><input type="checkbox" id="fStream"> 流式输出（打字机效果）</label>
+        <label class="check"><input type="checkbox" id="fCompat"> 严格兼容模式（只发最基础参数，适合第三方中转）</label>
+        <div class="note">
+          <b>关于直连：</b>OpenAI 官方接口允许浏览器跨域调用；Anthropic 需要额外声明浏览器直连（本程序已自动附带
+          <code>anthropic-dangerous-direct-browser-access</code> 头）。若遇到跨域错误，通常是该代理未开启 CORS。
+        </div>
+        <div class="row">
+          <button class="mini" id="btnWipe">清空全部对话</button>
+          <button class="mini" id="btnReset">恢复默认设置</button>
+        </div>
+      </div>
+
+    </div>
+    <div class="modal-foot">
+      <button class="mini" id="btnCancel">取消</button>
+      <button class="mini" id="btnSave" style="background:var(--accent);color:#fff;border-color:transparent">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+ * OpenAI/Anthropic中转站 — 纯前端双协议 AI 对话台
+ * 支持: OpenAI Chat Completions / OpenAI Responses / Anthropic Messages
+ * 目标可以是官方接口，也可以是局域网里的本地模型服务（如手机上的 MNN Chat）
+ * 无构建步骤、无依赖，全部逻辑在本文件内。
+ * ===================================================================== */
+
+/* ---------------------------- 常量 ---------------------------- */
+var LS_KEY = "testchat.v1";
+
+// 内置的常见模型名（仅作输入提示；请用「拉取列表」获取账号真实可用模型）
+var PRESETS = {
+  openai: [
+    "gpt-5.5", "gpt-5.5-pro", "gpt-5.5-instant",
+    "gpt-5.1", "gpt-5", "gpt-5-mini",
+    "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o4-mini", "o3"
+  ],
+  anthropic: [
+    "claude-fable-5-1", "claude-fable-5",
+    "claude-opus-5", "claude-sonnet-5",
+    "claude-haiku-4-5", "claude-opus-4-8", "claude-sonnet-4-6"
+  ]
+};
+
+var DEFAULT_BASE = {
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com/v1"
+};
+
+var ANTHROPIC_VERSION = "2023-06-01";
+
+var DEFAULTS = {
+  provider: "openai",
+  apiKind: "chat",
+  base: DEFAULT_BASE.openai,
+  key: "",
+  model: "gpt-5.5",
+  system: "",
+  temperature: 0.7,
+  maxTokens: 4096,
+  effort: "",
+  thinking: 0,
+  stream: true,
+  compat: false,
+  theme: "dark",
+  sideCollapsed: false,
+  think: false,
+  lvl: 1
+};
+
+var SUGGESTS = [
+  "用三句话解释量子纠缠",
+  "写一个 Python 快速排序并加注释",
+  "把这段需求拆成技术方案：\n做一个支持多模型的聊天页面",
+  "对比 OpenAI 和 Anthropic 两家的接口差异"
+];
+
+/* ---------------------------- 工具 ---------------------------- */
+function $(sel, root) { return (root || document).querySelector(sel); }
+function el(tag, cls, txt) {
+  var n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (txt != null) n.textContent = txt;
+  return n;
+}
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+// 注意：传入的字符串已经过 HTML 转义，这里只做协议白名单校验，切勿二次转义。
+function safeLink(u) {
+  var t = String(u || "").trim();
+  return /^(https?:\/\/|mailto:|#|\/|\.)/i.test(t) ? t : "#";
+}
+function safeImg(u) {
+  var t = String(u || "").trim();
+  return (/^https?:\/\//i.test(t) || /^data:image\//i.test(t)) ? t : "";
+}
+function toast(msg, ms) {
+  var box = $("#toasts");
+  var t = el("div", "toast", msg);
+  box.appendChild(t);
+  setTimeout(function () {
+    t.style.transition = "opacity .3s";
+    t.style.opacity = "0";
+    setTimeout(function () { t.remove(); }, 320);
+  }, ms || 2600);
+}
+function copyText(text, okMsg) {
+  var done = function () { toast(okMsg || "已复制"); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+  } else fallback();
+  function fallback() {
+    var ta = el("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { toast("复制失败"); }
+    ta.remove();
+  }
+}
+function fmtTime(ts) {
+  var d = new Date(ts), now = new Date();
+  var sameDay = d.toDateString() === now.toDateString();
+  var pad = function (n) { return n < 10 ? "0" + n : "" + n; };
+  if (sameDay) return pad(d.getHours()) + ":" + pad(d.getMinutes());
+  return (d.getMonth() + 1) + "/" + d.getDate();
+}
+function providerLabel(p) { return p === "anthropic" ? "Anthropic" : "OpenAI"; }
+
+/* =====================================================================
+ * Markdown 渲染器
+ * 安全策略：先把整段文本转义，再做结构替换；行内代码先行占位以免疫后续规则。
+ * ===================================================================== */
+function renderInline(raw) {
+  // 先整体转义，再做行内结构替换：模型输出是不可信内容
+  var s = escapeHtml(raw), codes = [];
+
+  // 1. 行内代码 —— 先抽出保护
+  s = s.replace(/`([^`\n]+)`/g, function (m, c) {
+    codes.push(c);
+    return "\u0001" + (codes.length - 1) + "\u0001";
+  });
+
+  // 2. 图片
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, function (m, alt, url) {
+    var u = safeImg(url);
+    if (!u) return m;
+    return '<img src="' + u + '" alt="' + alt + '" loading="lazy">';
+  });
+
+  // 3. 链接
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, function (m, txt, url) {
+    return '<a href="' + safeLink(url) + '" target="_blank" rel="noopener noreferrer">' + txt + "</a>";
+  });
+
+  // 4. 粗体 / 斜体 / 删除线
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  s = s.replace(/(^|[^_\w])_([^_\n]+)_/g, "$1<em>$2</em>");
+  s = s.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
+
+  // 5. 还原行内代码
+  s = s.replace(/\u0001(\d+)\u0001/g, function (m, i) {
+    return "<code>" + codes[+i] + "</code>";
+  });
+  return s;
+}
+
+function renderFence(f) {
+  var lang = f.lang || "text";
+  return '<div class="codeblock"><div class="codeblock-head"><span>' +
+    escapeHtml(lang) + '</span><button class="copy-code">复制</button></div>' +
+    "<pre><code>" + escapeHtml(f.code.replace(/\n$/, "")) + "</code></pre></div>";
+}
+
+function isTableSep(l) {
+  return l.indexOf("-") >= 0 && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(l) && /\|/.test(l);
+}
+function splitRow(l) {
+  return l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) { return c.trim(); });
+}
+
+/* =====================================================================
+ * 思考块提取
+ * 不少模型把推导过程用  thinking… 直接混在正文流里吐出来。
+ * 这里把两者分开：思考进折叠块（默认收起），只有正文拿去渲染，
+ * 保证推导过程不会出现在回答里。
+ * ===================================================================== */
+/** 找下一个完整的开标签（允许 <think> / <thinking> / 带属性 / 大小写混写） */
+function findThinkOpen(s, from) {
+  var re = /<think(?:ing)?(?:\s[^>]*)?>/gi;
+  re.lastIndex = from;
+  var m = re.exec(s);
+  return m ? { start: m.index, end: m.index + m[0].length } : null;
+}
+
+/** end 为 null 表示闭合标签还没收完（流式途中）。大小写与开头保持一致 */
+function findThinkClose(s, from) {
+  var re = /<\/think/gi;
+  re.lastIndex = from;
+  var m = re.exec(s);
+  if (!m) return null;
+  var gt = s.indexOf(">", m.index);
+  return { start: m.index, end: gt < 0 ? null : gt + 1 };
+}
+
+/** 末尾可能是半个 think 标签（如 "<thi" / "</thi"）时先扣住，等下一片数据 */
+var PARTIAL_THINK = /<\/?t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?$/i;
+function holdPartial(s) {
+  var m = String(s).match(PARTIAL_THINK);
+  return m ? s.slice(0, m.index) : s;
+}
+
+/**
+ * 拆分思考与正文。支持多个思考块，以及「只有 </think> 没有开标签」的情况
+ * （有些模型直接从思考中段开始吐）。
+ * @returns {{thinking:string, answer:string, inThink:boolean}}
+ */
+function splitThink(raw, streaming) {
+  var s = String(raw == null ? "" : raw);
+  var thinking = "", answer = "", inThink = false, pos = 0;
+
+  while (pos < s.length) {
+    if (inThink) {
+      var c = findThinkClose(s, pos);
+      if (!c || c.end === null) { thinking += s.slice(pos); break; }
+      thinking += s.slice(pos, c.start);
+      inThink = false;
+      pos = c.end;
+      continue;
+    }
+    var o = findThinkOpen(s, pos);
+    var c2 = findThinkClose(s, pos);
+    // 先撞上闭合标签：说明开标签缺失，它前面的内容都算思考
+    if (c2 && (!o || c2.start < o.start)) {
+      if (c2.end === null) { answer += s.slice(pos); break; }
+      thinking += s.slice(pos, c2.start);
+      pos = c2.end;
+      continue;
+    }
+    if (!o) { answer += s.slice(pos); break; }
+    answer += s.slice(pos, o.start);
+    inThink = true;
+    pos = o.end;
+  }
+
+  if (streaming) { thinking = holdPartial(thinking); answer = holdPartial(answer); }
+  return { thinking: thinking, answer: answer, inThink: inThink };
+}
+
+function renderMarkdown(src) {
+  var text = String(src == null ? "" : src).replace(/\r\n?/g, "\n");
+
+  // 抽出围栏代码块
+  var fences = [];
+  text = text.replace(/```([^\n`]*)\n?([\s\S]*?)```/g, function (m, lang, code) {
+    fences.push({ lang: String(lang).trim(), code: code });
+    return "\n\u0000F" + (fences.length - 1) + "\u0000\n";
+  });
+  // 流式输出时可能还没闭合围栏
+  var open = text.match(/```([^\n`]*)\n?([\s\S]*)$/);
+  if (open) {
+    fences.push({ lang: String(open[1]).trim(), code: open[2] });
+    text = text.slice(0, open.index) + "\n\u0000F" + (fences.length - 1) + "\u0000\n";
+  }
+
+  var lines = text.split("\n");
+  var out = "";
+  var i = 0;
+  var isFenceLine = /^\u0000F\d+\u0000$/;
+
+  function paraBreak(l) {
+    return !l.trim() || isFenceLine.test(l) || /^(#{1,6})\s+/.test(l) ||
+      /^\s*>/.test(l) || /^\s*[-*+]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l);
+  }
+
+  while (i < lines.length) {
+    var line = lines[i], m;
+
+    m = line.match(/^\u0000F(\d+)\u0000$/);
+    if (m) { out += renderFence(fences[+m[1]]); i++; continue; }
+
+    if (!line.trim()) { i++; continue; }
+
+    m = line.match(/^(#{1,6})\s+(.*)$/);
+    if (m) { var lv = m[1].length; out += "<h" + lv + ">" + renderInline(m[2]) + "</h" + lv + ">"; i++; continue; }
+
+    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) { out += "<hr>"; i++; continue; }
+
+    if (/^\s*>/.test(line)) {
+      var quote = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        quote.push(lines[i].replace(/^\s*>\s?/, ""));
+        i++;
+      }
+      out += "<blockquote>" + quote.map(renderInline).join("<br>") + "</blockquote>";
+      continue;
+    }
+
+    if (line.indexOf("|") >= 0 && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      var head = splitRow(line);
+      i += 2;
+      var rows = [];
+      while (i < lines.length && lines[i].indexOf("|") >= 0 && lines[i].trim()) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      out += '<div class="table-wrap"><table><thead><tr>' +
+        head.map(function (h) { return "<th>" + renderInline(h) + "</th>"; }).join("") +
+        "</tr></thead><tbody>" +
+        rows.map(function (r) {
+          return "<tr>" + r.map(function (c) { return "<td>" + renderInline(c) + "</td>"; }).join("") + "</tr>";
+        }).join("") +
+        "</tbody></table></div>";
+      continue;
+    }
+
+    if (/^\s*[-*+]\s+/.test(line)) {
+      var ul = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        ul.push(lines[i].replace(/^\s*[-*+]\s+/, ""));
+        i++;
+      }
+      out += "<ul>" + ul.map(function (t) { return "<li>" + renderInline(t) + "</li>"; }).join("") + "</ul>";
+      continue;
+    }
+
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      var ol = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        ol.push(lines[i].replace(/^\s*\d+[.)]\s+/, ""));
+        i++;
+      }
+      out += "<ol>" + ol.map(function (t) { return "<li>" + renderInline(t) + "</li>"; }).join("") + "</ol>";
+      continue;
+    }
+
+    var buf = [];
+    while (i < lines.length && !paraBreak(lines[i])) { buf.push(lines[i]); i++; }
+    if (!buf.length) { i++; continue; }
+    out += "<p>" + buf.map(renderInline).join("<br>") + "</p>";
+  }
+  return out;
+}
+
+/* =====================================================================
+ * 状态与持久化
+ * ===================================================================== */
+var state = {
+  settings: Object.assign({}, DEFAULTS),
+  conversations: [],
+  activeId: null,
+  streaming: false,
+  abort: null
+};
+
+function loadState() {
+  try {
+    var raw = localStorage.getItem(LS_KEY);
+    if (!raw) return;
+    var data = JSON.parse(raw);
+    if (data && data.settings) state.settings = Object.assign({}, DEFAULTS, data.settings);
+    if (data && Array.isArray(data.conversations)) state.conversations = data.conversations;
+    if (data && data.activeId) state.activeId = data.activeId;
+  } catch (e) { /* 损坏的存档直接忽略 */ }
+}
+
+function persist() {
+  var payload = { v: 1, settings: state.settings, conversations: state.conversations, activeId: state.activeId };
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(payload));
+    return;
+  } catch (e) { /* 可能超出配额，下面降级重试 */ }
+  try {
+    var slim = JSON.parse(JSON.stringify(payload));
+    slim.conversations.forEach(function (c) {
+      c.messages.forEach(function (m) {
+        if (m.parts) m.parts = m.parts.filter(function (p) { return p.type !== "image"; });
+      });
+    });
+    localStorage.setItem(LS_KEY, JSON.stringify(slim));
+    toast("本地存储空间不足，历史图片未保存");
+  } catch (e2) {
+    toast("保存失败：" + e2.message);
+  }
+}
+
+function activeConv() {
+  for (var i = 0; i < state.conversations.length; i++) {
+    if (state.conversations[i].id === state.activeId) return state.conversations[i];
+  }
+  return null;
+}
+
+function newConversation(silent) {
+  var c = {
+    id: uid(),
+    title: "新对话",
+    ts: Date.now(),
+    messages: []
+  };
+  state.conversations.unshift(c);
+  state.activeId = c.id;
+  persist();
+  if (!silent) renderAll();
+  return c;
+}
+
+/* =====================================================================
+ * 渲染
+ * ===================================================================== */
+function renderConversations() {
+  var list = $("#convList");
+  list.innerHTML = "";
+  if (!state.conversations.length) return;
+  var group = el("div", "conv-group", "对话记录");
+  list.appendChild(group);
+
+  state.conversations.forEach(function (c) {
+    var row = el("div", "conv" + (c.id === state.activeId ? " active" : ""));
+    var title = el("div", "conv-title", c.title || "新对话");
+    var time = el("div", "", fmtTime(c.ts));
+    time.style.cssText = "font-size:11px;color:var(--text-faint);flex:none";
+    var del = el("button", "conv-del", "✕");
+    del.title = "删除";
+    del.onclick = function (ev) {
+      ev.stopPropagation();
+      state.conversations = state.conversations.filter(function (x) { return x.id !== c.id; });
+      if (state.activeId === c.id) state.activeId = state.conversations.length ? state.conversations[0].id : null;
+      if (!state.conversations.length) newConversation(true);
+      persist();
+      renderAll();
+    };
+    row.appendChild(title);
+    row.appendChild(time);
+    row.appendChild(del);
+    row.onclick = function () {
+      if (state.streaming) { toast("正在生成，请先停止"); return; }
+      state.activeId = c.id;
+      persist();
+      renderAll();
+      closeSidebar();
+    };
+    list.appendChild(row);
+  });
+}
+
+function renderHeader() {
+  var c = activeConv();
+  $("#topTitle").textContent = c ? (c.title || "新对话") : "新对话";
+  var s = state.settings;
+  $("#chipModelName").textContent = s.model || "未设置模型";
+  $("#chipDot").className = "dot" + (s.provider === "anthropic" ? " anthropic" : "");
+  // 地址不再显示在按钮上，但鼠标悬停仍能看到，方便排查配置问题
+  $("#chipModel").title = providerLabel(s.provider) + " · " + s.base +
+    "\n模型：" + (s.model || "—") + "\n点击打开设置";
+}
+
+/* ---------- 消息操作图标（线性 SVG，跟随 currentColor） ---------- */
+var ICONS = {
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/>' +
+        '<path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/>',
+  regen: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>' +
+         '<path d="M21 3v5h-5"/>',
+  up: '<path d="M7 10v12"/>' +
+      '<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+  down: '<path d="M17 14V2"/>' +
+        '<path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+  share: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>'
+};
+
+function iconBtn(name, title) {
+  var b = el("button", "act act-" + name);
+  b.type = "button";
+  b.title = title || "";
+  b.setAttribute("aria-label", title || name);
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    'stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + "</svg>";
+  return b;
+}
+
+/** 赞/踩只切换颜色，不发起任何请求；再点一次取消 */
+function setVote(m, v, upBtn, downBtn) {
+  m.vote = (m.vote === v) ? null : v;
+  upBtn.classList.toggle("on", m.vote === "up");
+  downBtn.classList.toggle("on", m.vote === "down");
+  upBtn.title = m.vote === "up" ? "取消点赞" : "点赞";
+  downBtn.title = m.vote === "down" ? "取消踩" : "踩";
+  persist();
+}
+
+/* 「正在思考...」——三个点由 CSS 依次点亮，这里只负责结构 */
+var THINK_LIVE_HTML = '<span class="tl">正在思考' +
+  '<span class="td">.</span><span class="td">.</span><span class="td">.</span></span>';
+
+/**
+ * 统一渲染助手消息的「思考折叠块 + 正文」。
+ * 流式期间：思考内容不展示（只显示「正在思考...」），检测到闭合标签才折叠并让正文登场。
+ */
+function paintAssistant(body, m, streaming) {
+  var sp = splitThink(m.text || "", streaming);
+  var thinkText = (m.thinking || "") + sp.thinking;
+  // 正文还没开始 = 仍在思考阶段
+  var live = !!streaming && !sp.answer.trim() && (!!thinkText || sp.inThink);
+
+  var md = body.querySelector(".md");
+  if (!md) return;
+
+  var det = body.querySelector("details.think");
+  if (thinkText || live) {
+    if (!det) {
+      det = el("details", "think");
+      det.appendChild(el("summary", "", ""));
+      det.appendChild(el("div", "think-body", ""));
+      body.insertBefore(det, md);
+    }
+    var wasLive = det.classList.contains("live");
+    det.classList.toggle("live", live);
+    var sum = det.querySelector("summary");
+    if (live) {
+      // 只在刚切进「思考中」时重建一次，否则每帧重排会打断省略号动画
+      if (!sum.querySelector(".tl")) sum.innerHTML = THINK_LIVE_HTML;
+    } else {
+      var label = "已思考 · " + thinkText.length + " 字";
+      if (sum.textContent !== label) sum.textContent = label;
+    }
+    var tb = det.querySelector(".think-body");
+    if (tb.textContent !== thinkText) tb.textContent = thinkText;
+    // 思考刚结束的那一刻自动折叠，推导过程不外露
+    if (wasLive && !live) det.open = false;
+  } else if (det) {
+    det.remove();
+  }
+
+  var answer = sp.answer || "";
+  md.classList.toggle("hidden", !answer.trim() && !streaming);
+  md.innerHTML = renderMarkdown(answer) + (streaming ? '<span class="caret"></span>' : "");
+}
+
+function buildMessageNode(m) {
+  var wrap = el("div", "msg " + m.role);
+  if (m.error) wrap.classList.add("err");
+
+  if (m.role === "assistant" || m.error) {
+    wrap.appendChild(el("div", "avatar", m.error ? "!" : "AI"));
+  }
+  var body = el("div", "body");
+  wrap.appendChild(body);
+
+  // 用户消息
+  if (m.role === "user") {
+    var parts = m.parts || [];
+    parts.forEach(function (p) {
+      if (p.type === "image") {
+        var im = el("img");
+        im.src = "data:" + p.mediaType + ";base64," + p.data;
+        im.style.cssText = "max-width:180px;border-radius:9px;display:block;margin:5px 0;border:1px solid rgba(255,255,255,.2)";
+        body.appendChild(im);
+      }
+    });
+    var txt = parts.filter(function (p) { return p.type === "text"; })
+      .map(function (p) { return p.text; }).join("\n");
+    if (txt) {
+      var b = el("div", "bubble");
+      b.textContent = txt;
+      body.appendChild(b);
+    }
+    return wrap;
+  }
+
+  // 错误消息
+  if (m.error) {
+    var box = el("div", "err-box");
+    box.innerHTML = "<b>请求失败</b><br>" + escapeHtml(m.error);
+    body.appendChild(box);
+    return wrap;
+  }
+
+  // 正文容器（思考折叠块由 paintAssistant 插到它前面，默认收起）
+  var md = el("div", "md");
+  body.appendChild(md);
+  paintAssistant(body, m, false);
+
+  // 操作栏（图标：复制 / 重新生成 / 赞 / 踩 / 转发）
+  var acts = el("div", "msg-actions");
+
+  var copyBtn = iconBtn("copy", "复制");
+  // 只复制回答，不含推导过程
+  copyBtn.onclick = function () {
+    copyText(splitThink(m.text || "", false).answer, "已复制回答");
+  };
+  acts.appendChild(copyBtn);
+
+  var conv = activeConv();
+  var isLast = conv && conv.messages[conv.messages.length - 1] === m;
+  if (isLast && !state.streaming) {
+    var reBtn = iconBtn("regen", "重新生成");
+    reBtn.onclick = function () { regenerate(); };
+    acts.appendChild(reBtn);
+  }
+
+  var upBtn = iconBtn("up", "点赞");
+  var downBtn = iconBtn("down", "踩");
+  if (m.vote === "up") upBtn.classList.add("on");
+  if (m.vote === "down") downBtn.classList.add("on");
+  upBtn.onclick = function () { setVote(m, "up", upBtn, downBtn); };
+  downBtn.onclick = function () { setVote(m, "down", upBtn, downBtn); };
+  acts.appendChild(upBtn);
+  acts.appendChild(downBtn);
+
+  // 转发：占位按钮，暂未接任何行为
+  acts.appendChild(iconBtn("share", "转发"));
+
+  // 用量不占版面了，收进悬停提示
+  if (m.usage) {
+    var bits = [];
+    if (m.usage.in != null) bits.push("输入 " + m.usage.in);
+    if (m.usage.out != null) bits.push("输出 " + m.usage.out);
+    if (m.usage.reason != null) bits.push("推理 " + m.usage.reason);
+    if (bits.length) acts.title = bits.join(" · ") + " tokens";
+  }
+  body.appendChild(acts);
+  return wrap;
+}
+
+function renderMessages() {
+  var stream = $("#stream");
+  var empty = $("#empty");
+  var conv = activeConv();
+  var msgs = conv ? conv.messages : [];
+
+  // 记录是否贴底
+  var scroller = $("#scroll");
+  var atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+
+  stream.innerHTML = "";
+  if (!msgs.length) {
+    stream.classList.add("hidden");
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+  stream.classList.remove("hidden");
+  msgs.forEach(function (m) { stream.appendChild(buildMessageNode(m)); });
+  if (atBottom) scrollToBottom(false);
+}
+
+function renderAll() {
+  renderConversations();
+  renderHeader();
+  renderMessages();
+  renderModelChip();
+}
+
+function renderModelChip() {
+  renderHeader();
+}
+
+function renderSuggests() {
+  var box = $("#suggests");
+  box.innerHTML = "";
+  SUGGESTS.forEach(function (s) {
+    var b = el("button", "suggest", s.replace(/\n/g, " "));
+    b.onclick = function () { $("#input").value = s; autoGrow(); $("#input").focus(); };
+    box.appendChild(b);
+  });
+}
+
+function scrollToBottom(smooth) {
+  var s = $("#scroll");
+  s.scrollTo({ top: s.scrollHeight, behavior: smooth === false ? "auto" : "smooth" });
+}
+
+/* =====================================================================
+ * 请求构造
+ * ===================================================================== */
+function isReasoningModel(model) {
+  return /^(o[1-9]|gpt-5)/i.test(String(model || ""));
+}
+function endpointFor(base, kind) {
+  var b = String(base || "").trim().replace(/\/+$/, "");
+  // 若用户直接填了完整端点，原样使用
+  if (/\/(chat\/completions|responses|messages)$/.test(b)) return b;
+  if (kind === "anthropic") return b + "/messages";
+  if (kind === "responses") return b + "/responses";
+  return b + "/chat/completions";
+}
+
+function headersFor(s) {
+  var h = { "Content-Type": "application/json" };
+  if (s.provider === "anthropic") {
+    h["x-api-key"] = s.key;
+    h["anthropic-version"] = ANTHROPIC_VERSION;
+    // 关键：允许浏览器直连（Anthropic 要求显式声明才会返回 CORS 头）
+    h["anthropic-dangerous-direct-browser-access"] = "true";
+  } else {
+    h["Authorization"] = "Bearer " + s.key;
+  }
+  return h;
+}
+
+function toOpenAIChat(messages, s) {
+  var out = [];
+  if (s.system && s.system.trim()) out.push({ role: "system", content: s.system });
+  messages.forEach(function (m) {
+    if (m.error) return;
+    var parts = m.parts || [];
+    if (m.role === "user") {
+      var txt = parts.filter(function (p) { return p.type === "text"; })
+        .map(function (p) { return p.text; }).join("\n");
+      var imgs = parts.filter(function (p) { return p.type === "image"; });
+      if (imgs.length) {
+        var content = [];
+        if (txt) content.push({ type: "text", text: txt });
+        imgs.forEach(function (p) {
+          content.push({ type: "image_url", image_url: { url: "data:" + p.mediaType + ";base64," + p.data } });
+        });
+        out.push({ role: "user", content: content });
+      } else if (txt) {
+        out.push({ role: "user", content: txt });
+      }
+    } else if (m.role === "assistant" && m.text) {
+      out.push({ role: "assistant", content: m.text });
+    }
+  });
+  return out;
+}
+
+function toResponsesInput(messages) {
+  var out = [];
+  messages.forEach(function (m) {
+    if (m.error) return;
+    var parts = m.parts || [];
+    if (m.role === "user") {
+      var content = [];
+      var txt = parts.filter(function (p) { return p.type === "text"; })
+        .map(function (p) { return p.text; }).join("\n");
+      if (txt) content.push({ type: "input_text", text: txt });
+      parts.filter(function (p) { return p.type === "image"; }).forEach(function (p) {
+        content.push({ type: "input_image", image_url: "data:" + p.mediaType + ";base64," + p.data });
+      });
+      if (content.length) out.push({ role: "user", content: content });
+    } else if (m.role === "assistant" && m.text) {
+      out.push({ role: "assistant", content: [{ type: "output_text", text: m.text }] });
+    }
+  });
+  return out;
+}
+
+function toAnthropic(messages, s) {
+  var out = [];
+  messages.forEach(function (m) {
+    if (m.error) return;
+    var parts = m.parts || [];
+    if (m.role === "user") {
+      var content = [];
+      var txt = parts.filter(function (p) { return p.type === "text"; })
+        .map(function (p) { return p.text; }).join("\n");
+      parts.filter(function (p) { return p.type === "image"; }).forEach(function (p) {
+        content.push({ type: "image", source: { type: "base64", media_type: p.mediaType, data: p.data } });
+      });
+      if (txt) content.push({ type: "text", text: txt });
+      if (content.length) out.push({ role: "user", content: content });
+    } else if (m.role === "assistant" && m.text) {
+      out.push({ role: "assistant", content: [{ type: "text", text: m.text }] });
+    }
+  });
+  return out;
+}
+
+function buildRequest(messages) {
+  var s = state.settings;
+  var body, url, kind = s.provider === "anthropic" ? "anthropic" : s.apiKind;
+
+  if (kind === "anthropic") {
+    var budget = Number(s.thinking) || 0;
+    var maxTok = Number(s.maxTokens) || 4096;
+    if (budget > 0) maxTok = Math.max(maxTok, budget + 1024);
+    body = {
+      model: s.model,
+      max_tokens: maxTok,
+      messages: toAnthropic(messages, s)
+    };
+    if (s.system && s.system.trim()) body.system = s.system;
+    if (budget > 0) {
+      body.thinking = { type: "enabled", budget_tokens: budget };
+      body.temperature = 1; // 扩展思考要求温度为 1
+    } else {
+      body.temperature = Number(s.temperature);
+    }
+    if (s.stream) body.stream = true;
+    url = endpointFor(s.base, "anthropic");
+
+  } else if (kind === "responses") {
+    body = {
+      model: s.model,
+      input: toResponsesInput(messages),
+      max_output_tokens: Number(s.maxTokens) || 4096
+    };
+    if (s.system && s.system.trim()) body.instructions = s.system;
+    if (s.effort) body.reasoning = { effort: s.effort };
+    if (!s.compat && !isReasoningModel(s.model) && !s.effort) {
+      body.temperature = Number(s.temperature);
+    }
+    if (s.stream) body.stream = true;
+    url = endpointFor(s.base, "responses");
+
+  } else {
+    body = { model: s.model, messages: toOpenAIChat(messages, s) };
+    var reasoning = isReasoningModel(s.model);
+    if (s.compat) {
+      body.max_tokens = Number(s.maxTokens) || 4096;
+      body.temperature = Number(s.temperature);
+    } else if (reasoning) {
+      body.max_completion_tokens = Number(s.maxTokens) || 4096;
+      if (s.effort) body.reasoning_effort = s.effort;
+      // 推理模型不接受自定义温度，故不传
+    } else {
+      body.max_tokens = Number(s.maxTokens) || 4096;
+      body.temperature = Number(s.temperature);
+    }
+    if (s.stream) {
+      body.stream = true;
+      if (!s.compat) body.stream_options = { include_usage: true };
+    }
+    url = endpointFor(s.base, "chat");
+  }
+  return { url: url, body: body, kind: kind };
+}
+
+/* =====================================================================
+ * SSE 解析
+ * ===================================================================== */
+async function* sseLines(resp) {
+  var reader = resp.body.getReader();
+  var dec = new TextDecoder("utf-8");
+  var buf = "";
+  while (true) {
+    var r = await reader.read();
+    if (r.done) break;
+    buf += dec.decode(r.value, { stream: true });
+    var idx;
+    while ((idx = buf.indexOf("\n")) >= 0) {
+      var line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      yield line;
+    }
+  }
+  if (buf.trim()) yield buf;
+}
+
+function parseErrorText(text, status) {
+  var msg = "";
+  try {
+    var j = JSON.parse(text);
+    if (j && j.error) msg = j.error.message || j.error.type || "";
+    else if (j && j.message) msg = j.message;
+  } catch (e) { /* 非 JSON */ }
+  if (!msg) msg = (text || "").slice(0, 400);
+  return "HTTP " + status + (msg ? " — " + msg : "");
+}
+
+async function readError(resp) {
+  var text = "";
+  try { text = await resp.text(); } catch (e) { /* ignore */ }
+  var detail = parseErrorText(text, resp.status);
+  if (resp.status === 401 || resp.status === 403) {
+    detail += "\n提示：API Key 无效或没有该模型的权限。若连的是手机端 MNN Chat，检查它是否开了「启用API Key验证」。";
+  } else if (resp.status === 404) {
+    detail += "\n提示：模型名或 Base URL 可能不正确，可点「拉取列表」确认。本地服务常见原因是 Base URL 少了 /v1。";
+  } else if (resp.status === 429) {
+    detail += "\n提示：触发限流或余额不足。";
+  }
+  return detail;
+}
+
+/* 判断是否指向局域网设备（手机上的本地模型服务） */
+function isPrivateHost(h) {
+  return /^(localhost$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(h || ""));
+}
+
+/** 最常见的翻车：配过手机地址，但请求仍在打官方接口 —— 说明设置没保存 */
+function serverConfigHint(url) {
+  var phone = "";
+  try { phone = localStorage.getItem("testchat.phone") || ""; } catch (e) { /* ignore */ }
+  if (!phone) return "";
+  if (!/api\.(openai|anthropic)\.com/.test(String(url))) return "";
+  return "\n\n⚠ 注意：这次请求发往的是「官方接口」，不是你的手机（" + phone + "）。\n" +
+    "  真正的失败原因很可能是设置没生效，而不是网络或 CORS。\n" +
+    "  打开设置 → 点「直连手机」→ 那个按钮会立即保存。";
+}
+
+/** 根据失败形态给出针对性的排查建议 */
+function diagnose(status, url) {
+  var out = [""];
+  var host = "";
+  try { host = new URL(url).hostname; } catch (e) { /* ignore */ }
+  var lan = isPrivateHost(host);
+
+  if (status === 0) {
+    out.push("排查建议：");
+    if (lan) {
+      out.push("· 手机与电脑是否在同一个 Wi-Fi？路由器有没有开「AP 隔离」？");
+      out.push("· 手机上是否已开启「API 服务」，并且模型已经加载？");
+      out.push("· 手机端「服务器访问地址」别留 127.0.0.1，要点「自动获取」或「监听所有」；");
+      out.push("  填了 127.0.0.1 时只有手机自己能连，电脑一定连不上。");
+      out.push("· 手机若开了「Use HTTPS URL for clients」，浏览器会因自签名证书直接拒绝，请关掉它。");
+      out.push("· MNN Chat 的「启用CORS」允许来源里若只写了手机自己的 IP，浏览器直连会被拦；");
+      out.push("  改成 * 或本页地址，或者干脆用下面的本机网关绕开 CORS。");
+      out.push("· 最省事：node serve.js " + (host || "<手机IP>") + ":8080  然后把 Base URL 填成 http://127.0.0.1:8787/v1");
+    } else {
+      out.push("· 网络不通，或 Base URL 写错了。");
+      out.push("· 该接口可能没开浏览器跨域（CORS）。");
+    }
+  } else if (status === 404 || status === 405) {
+    out.push("排查建议：地址通了，但路径不对。");
+    out.push("· 确认 Base URL 是否要带 /v1；");
+    out.push("· 有些本地服务只实现了 /v1/chat/completions，没有 /v1/models。");
+  } else if (status === 401 || status === 403) {
+    out.push("排查建议：鉴权没过。");
+    out.push("· 手机端开了「启用API Key验证」时，要把界面上那串 API Key 原样填进来。");
+  }
+  return out.join("\n");
+}
+
+/* =====================================================================
+ * 发送 / 流式接收
+ * ===================================================================== */
+function newAssistantMessage() {
+  return { role: "assistant", ts: Date.now(), parts: [], text: "", thinking: "", usage: null, error: null };
+}
+
+/** 处理一次流式或非流式请求，把内容写回 msg */
+async function streamOnce(conv, msg, onUpdate) {
+  var s = state.settings;
+
+  // 历史消息：排除正在生成的空占位消息与历史错误
+  var history = conv.messages.filter(function (m) { return m !== msg && !m.error; });
+  var built = buildRequest(history);
+
+  var controller = new AbortController();
+  state.abort = controller;
+
+  var resp;
+  try {
+    resp = await fetch(built.url, {
+      method: "POST",
+      headers: headersFor(s),
+      body: JSON.stringify(built.body),
+      signal: controller.signal
+    });
+  } catch (e) {
+    if (e.name === "AbortError") throw e;
+    // 浏览器不区分「网络不通」和「被 CORS 拦截」，这里统一给出针对性建议
+    throw new Error("无法连接到 " + built.url + "\n原始错误：" + e.message +
+      serverConfigHint(built.url) + diagnose(0, built.url));
+  }
+
+  if (!resp.ok) throw new Error(await readError(resp));
+
+  var usage = { in: null, out: null, reason: null };
+  var text = "";
+  var thinking = "";
+  var bump = function () {
+    msg.text = text;
+    msg.thinking = thinking;
+    if (onUpdate) onUpdate();
+  };
+
+  // ---------- 非流式 ----------
+  if (!built.body.stream) {
+    var data = await resp.json();
+    if (built.kind === "anthropic") {
+      (data.content || []).forEach(function (b) {
+        if (b.type === "text") text += b.text;
+        else if (b.type === "thinking") thinking += b.thinking || "";
+      });
+      if (data.usage) { usage.in = data.usage.input_tokens; usage.out = data.usage.output_tokens; }
+    } else if (built.kind === "responses") {
+      (data.output || []).forEach(function (item) {
+        (item.content || []).forEach(function (c) {
+          if (c.type === "output_text") text += c.text;
+          else if (c.type === "summary_text") thinking += c.text || "";
+        });
+      });
+      if (data.usage) {
+        usage.in = data.usage.input_tokens;
+        usage.out = data.usage.output_tokens;
+        usage.reason = data.usage.output_tokens_details && data.usage.output_tokens_details.reasoning_tokens;
+      }
+      if (data.status === "failed") throw new Error("生成失败：" + JSON.stringify(data.error || {}));
+    } else {
+      var ch = (data.choices || [])[0] || {};
+      text = (ch.message && ch.message.content) || "";
+      if (ch.message && (ch.message.reasoning_content || ch.message.reasoning)) {
+        thinking = ch.message.reasoning_content || ch.message.reasoning;
+      }
+      if (data.usage) {
+        usage.in = data.usage.prompt_tokens;
+        usage.out = data.usage.completion_tokens;
+        usage.reason = data.usage.completion_tokens_details && data.usage.completion_tokens_details.reasoning_tokens;
+      }
+    }
+    msg.usage = usage;
+    bump();
+    return;
+  }
+
+  // ---------- 流式 ----------
+  if (!resp.body) throw new Error("响应没有可读的流（可能被代理缓冲）。可尝试关闭流式输出。");
+
+  for await (var line of sseLines(resp)) {
+    if (!line || line.charAt(0) === ":") continue;      // 注释/心跳
+    if (line.indexOf("data:") !== 0) continue;          // 只关心 data 行
+    var payload = line.slice(5).trim();
+    if (!payload) continue;
+    if (payload === "[DONE]") break;
+
+    var obj;
+    try { obj = JSON.parse(payload); } catch (e) { continue; }
+
+    // --- Anthropic ---
+    if (built.kind === "anthropic") {
+      if (obj.type === "message_start" && obj.message && obj.message.usage) {
+        usage.in = obj.message.usage.input_tokens;
+      } else if (obj.type === "content_block_delta" && obj.delta) {
+        if (obj.delta.type === "text_delta") text += obj.delta.text;
+        else if (obj.delta.type === "thinking_delta") thinking += obj.delta.thinking || "";
+        bump();
+      } else if (obj.type === "message_delta" && obj.usage) {
+        usage.out = obj.usage.output_tokens;
+      } else if (obj.type === "error") {
+        throw new Error((obj.error && obj.error.message) || "流式返回错误");
+      }
+      continue;
+    }
+
+    // --- OpenAI Responses ---
+    if (built.kind === "responses") {
+      if (obj.type === "response.output_text.delta") {
+        text += obj.delta || "";
+        bump();
+      } else if (obj.type === "response.reasoning_summary_text.delta") {
+        thinking += obj.delta || "";
+        bump();
+      } else if (obj.type === "response.completed" && obj.response && obj.response.usage) {
+        usage.in = obj.response.usage.input_tokens;
+        usage.out = obj.response.usage.output_tokens;
+        var det = obj.response.usage.output_tokens_details;
+        usage.reason = det && det.reasoning_tokens;
+      } else if (obj.type === "response.failed" || obj.type === "error") {
+        var em = (obj.response && obj.response.error && obj.response.error.message) ||
+          (obj.error && obj.error.message) || "生成失败";
+        throw new Error(em);
+      }
+      continue;
+    }
+
+    // --- OpenAI Chat Completions ---
+    if (obj.error) throw new Error(obj.error.message || "接口返回错误");
+    var delta = (obj.choices && obj.choices[0] && obj.choices[0].delta) || {};
+    if (delta.content) { text += delta.content; bump(); }
+    if (delta.reasoning_content || delta.reasoning) {
+      thinking += delta.reasoning_content || delta.reasoning;
+      bump();
+    }
+    if (obj.usage) {
+      usage.in = obj.usage.prompt_tokens;
+      usage.out = obj.usage.completion_tokens;
+      var d2 = obj.usage.completion_tokens_details;
+      usage.reason = d2 && d2.reasoning_tokens;
+    }
+  }
+
+  msg.usage = usage;
+  bump();
+}
+
+async function performSend(conv) {
+  var msg = newAssistantMessage();
+  conv.messages.push(msg);
+
+  state.streaming = true;
+  renderMessages();
+  updateSendButton();
+
+  // 流式渲染节流
+  var node = null;
+  var rafId = null;
+  var paint = function () {
+    rafId = null;
+    var last = $("#stream").lastElementChild;
+    if (!last) { renderMessages(); return; }
+    node = last;
+    var body = node.querySelector(".body");
+    if (!body || !body.querySelector(".md")) { renderMessages(); return; }
+    var scroller = $("#scroll");
+    var atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
+    paintAssistant(body, msg, true);
+    if (atBottom) scrollToBottom(false);
+  };
+  var onUpdate = function () {
+    if (rafId == null) rafId = requestAnimationFrame(paint);
+  };
+
+  try {
+    await streamOnce(conv, msg, onUpdate);
+    if (!msg.text && !msg.thinking) msg.text = "（模型返回了空内容）";
+  } catch (e) {
+    if (e.name === "AbortError") {
+      if (!msg.text && !msg.thinking) {
+        conv.messages = conv.messages.filter(function (m) { return m !== msg; });
+      } else if (msg.text) {
+        msg.text += "\n\n*（已手动停止）*";
+      }
+    } else {
+      msg.error = e.message || String(e);
+    }
+  } finally {
+    state.streaming = false;
+    state.abort = null;
+    if (rafId != null) cancelAnimationFrame(rafId);
+    conv.ts = Date.now();
+    persist();
+    renderAll();
+    updateSendButton();
+  }
+}
+
+function currentParts() {
+  var text = $("#input").value.trim();
+  var parts = [];
+  pendingImages.forEach(function (p) { parts.push(p); });
+  if (text) parts.push({ type: "text", text: text });
+  return parts;
+}
+
+async function send() {
+  if (state.streaming) { stop(); return; }
+  var parts = currentParts();
+  if (!parts.length) return;
+  if (!state.settings.key) {
+    toast("请先在设置里填入 API Key");
+    openSettings();
+    return;
+  }
+  if (!state.settings.model) {
+    toast("请先选择或填写模型名");
+    openSettings();
+    return;
+  }
+
+  var conv = activeConv() || newConversation(true);
+  conv.messages.push({ role: "user", ts: Date.now(), parts: parts });
+
+  // 首条消息作为标题
+  var firstText = parts.filter(function (p) { return p.type === "text"; })
+    .map(function (p) { return p.text; }).join(" ");
+  if (conv.title === "新对话" && firstText) {
+    conv.title = firstText.replace(/\s+/g, " ").slice(0, 28) + (firstText.length > 28 ? "…" : "");
+  }
+  conv.ts = Date.now();
+
+  $("#input").value = "";
+  pendingImages = [];
+  renderThumbs();
+  autoGrow();
+  persist();
+
+  await performSend(conv);
+}
+
+function stop() {
+  if (state.abort) { state.abort.abort(); state.abort = null; }
+}
+
+async function regenerate() {
+  var conv = activeConv();
+  if (!conv || state.streaming) return;
+  // 找到最后一条 user 消息，丢弃其后的所有内容
+  var idx = -1;
+  for (var i = conv.messages.length - 1; i >= 0; i--) {
+    if (conv.messages[i].role === "user") { idx = i; break; }
+  }
+  if (idx < 0) return;
+  conv.messages = conv.messages.slice(0, idx + 1);
+  persist();
+  renderMessages();
+  await performSend(conv);
+}
+
+function updateSendButton() {
+  var b = $("#btnSend");
+  if (state.streaming) {
+    b.classList.add("stop");
+    b.textContent = "■";
+    b.title = "停止生成";
+  } else {
+    b.classList.remove("stop");
+    b.textContent = "➤";
+    b.title = "发送";
+  }
+}
+
+/* =====================================================================
+ * 图片附件
+ * ===================================================================== */
+var pendingImages = [];
+
+function readAsDataURL(file) {
+  return new Promise(function (res, rej) {
+    var fr = new FileReader();
+    fr.onload = function () { res(fr.result); };
+    fr.onerror = function () { rej(new Error("读取文件失败")); };
+    fr.readAsDataURL(file);
+  });
+}
+function loadImage(src) {
+  return new Promise(function (res, rej) {
+    var im = new Image();
+    im.onload = function () { res(im); };
+    im.onerror = function () { rej(new Error("图片解码失败")); };
+    im.src = src;
+  });
+}
+
+async function processImage(file) {
+  var dataUrl = await readAsDataURL(file);
+  var img = await loadImage(dataUrl);
+  var w = img.naturalWidth, h = img.naturalHeight;
+  var MAX = 1568; // Anthropic 建议的最长边
+  var scale = Math.min(1, MAX / Math.max(w, h));
+  if (scale === 1 && file.size < 900 * 1024) {
+    return { type: "image", mediaType: file.type || "image/png", data: dataUrl.split(",")[1] };
+  }
+  var cw = Math.max(1, Math.round(w * scale)), chh = Math.max(1, Math.round(h * scale));
+  var c = document.createElement("canvas");
+  c.width = cw; c.height = chh;
+  var ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, cw, chh);
+  ctx.drawImage(img, 0, 0, cw, chh);
+  var out = c.toDataURL("image/jpeg", 0.9);
+  return { type: "image", mediaType: "image/jpeg", data: out.split(",")[1] };
+}
+
+async function addFiles(files) {
+  var list = Array.prototype.slice.call(files).filter(function (f) {
+    return /^image\//.test(f.type);
+  });
+  if (!list.length) return;
+  for (var i = 0; i < list.length; i++) {
+    try {
+      pendingImages.push(await processImage(list[i]));
+    } catch (e) {
+      toast("图片处理失败：" + e.message);
+    }
+  }
+  renderThumbs();
+}
+
+function renderThumbs() {
+  var box = $("#thumbs");
+  box.innerHTML = "";
+  if (!pendingImages.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  pendingImages.forEach(function (p, i) {
+    var t = el("div", "thumb");
+    var im = el("img");
+    im.src = "data:" + p.mediaType + ";base64," + p.data;
+    var x = el("button", "", "✕");
+    x.onclick = function () {
+      pendingImages.splice(i, 1);
+      renderThumbs();
+    };
+    t.appendChild(im);
+    t.appendChild(x);
+    box.appendChild(t);
+  });
+}
+
+/* =====================================================================
+ * 输入框
+ * ===================================================================== */
+function autoGrow() {
+  var ta = $("#input");
+  ta.style.height = "auto";
+  ta.style.height = Math.min(ta.scrollHeight, 220) + "px";
+}
+
+/* =====================================================================
+ * 设置面板
+ * ===================================================================== */
+function fillModelList() {
+  var dl = $("#modelList");
+  dl.innerHTML = "";
+  var list = PRESETS[(draft || state.settings).provider] || [];
+  list.forEach(function (m) {
+    var o = el("option");
+    o.value = m;
+    dl.appendChild(o);
+  });
+  fetchedModels.forEach(function (m) {
+    var o = el("option");
+    o.value = m;
+    dl.appendChild(o);
+  });
+}
+
+var fetchedModels = [];
+var draft = null; // 设置弹窗的草稿副本：点「取消」不会影响到正在生效的设置
+
+function openSettings() {
+  draft = Object.assign({}, state.settings);
+  var s = draft;
+  $("#fBase").value = s.base;
+  $("#fKey").value = s.key;
+  $("#fModel").value = s.model;
+  $("#fSystem").value = s.system;
+  $("#fTemp").value = s.temperature;
+  $("#fTempNum").value = s.temperature;
+  $("#tempVal").textContent = Number(s.temperature).toFixed(2);
+  $("#fMax").value = s.maxTokens;
+  $("#fEffort").value = s.effort;
+  $("#fThink").value = s.thinking;
+  $("#fStream").checked = !!s.stream;
+  $("#fCompat").checked = !!s.compat;
+
+  syncSeg("#segProvider", s.provider);
+  syncSeg("#segApiKind", s.apiKind);
+  syncProviderUI();
+  fillModelList();
+  $("#diagBox").classList.add("hidden");
+  setupQuickConfig();
+  $("#settingsMask").classList.remove("hidden");
+  $("#fKey").focus();
+}
+
+/** 读取表单当前值，但不改动 draft */
+function formSnapshot() {
+  var d = draft || state.settings;
+  var s = Object.assign({}, state.settings);
+  s.provider = d.provider;
+  s.apiKind = d.apiKind;
+  s.key = $("#fKey").value.trim();
+  s.model = $("#fModel").value.trim();
+  s.system = $("#fSystem").value;
+  s.temperature = parseFloat($("#fTempNum").value) || 0;
+  s.maxTokens = parseInt($("#fMax").value, 10) || 4096;
+  s.effort = $("#fEffort").value;
+  s.thinking = parseInt($("#fThink").value, 10) || 0;
+  s.stream = $("#fStream").checked;
+  s.compat = $("#fCompat").checked;
+  s.base = $("#fBase").value.trim() || DEFAULT_BASE[d.provider];
+  return s;
+}
+
+var DIRTY_KEYS = ["provider", "apiKind", "base", "key", "model", "system",
+  "temperature", "maxTokens", "effort", "thinking", "stream", "compat"];
+
+function isDirty() {
+  var a = formSnapshot(), b = state.settings;
+  for (var i = 0; i < DIRTY_KEYS.length; i++) {
+    if (a[DIRTY_KEYS[i]] !== b[DIRTY_KEYS[i]]) return true;
+  }
+  return false;
+}
+
+function closeSettings(skipGuard) {
+  // 防止「改完没保存就关掉」——这正是最常见的一类翻车
+  if (!skipGuard && draft && isDirty()) {
+    if (confirm("设置有改动还没保存。\n\n点「确定」= 保存并关闭\n点「取消」= 放弃刚才的改动")) {
+      state.settings = readSettingsForm();
+      draft = null;
+      persist();
+      applyTheme();
+      renderAll();
+      $("#settingsMask").classList.add("hidden");
+      toast("设置已保存");
+      return;
+    }
+  }
+  draft = null; // 丢弃未保存的改动
+  $("#settingsMask").classList.add("hidden");
+}
+
+function syncSeg(sel, val) {
+  Array.prototype.forEach.call($(sel).children, function (b) {
+    b.classList.toggle("on", b.dataset.v === val);
+  });
+}
+
+function syncProviderUI() {
+  var isAnthropic = (draft || state.settings).provider === "anthropic";
+  $("#fieldApiKind").classList.toggle("hidden", isAnthropic);
+  $("#fieldEffort").classList.toggle("hidden", isAnthropic);
+  $("#fieldThinking").classList.toggle("hidden", !isAnthropic);
+}
+
+function readSettingsForm() {
+  var s = draft || (draft = Object.assign({}, state.settings));
+  s.key = $("#fKey").value.trim();
+  s.model = $("#fModel").value.trim();
+  s.system = $("#fSystem").value;
+  s.temperature = parseFloat($("#fTempNum").value) || 0;
+  s.maxTokens = parseInt($("#fMax").value, 10) || 4096;
+  s.effort = $("#fEffort").value;
+  s.thinking = parseInt($("#fThink").value, 10) || 0;
+  s.stream = $("#fStream").checked;
+  s.compat = $("#fCompat").checked;
+  var base = $("#fBase").value.trim();
+  s.base = base || DEFAULT_BASE[s.provider];
+  return s;
+}
+
+async function fetchModels() {
+  var btn = $("#btnFetchModels");
+  var s = readSettingsForm();
+  if (!s.key) { toast("请先填入 API Key"); return; }
+  btn.disabled = true;
+  btn.textContent = "拉取中…";
+  try {
+    var url = s.base.replace(/\/+$/, "") + "/models";
+    var h = headersFor(s);
+    var resp = await fetch(url, { method: "GET", headers: h });
+    if (!resp.ok) throw new Error(await readError(resp));
+    var data = await resp.json();
+    var ids = (data.data || []).map(function (m) { return m.id; }).filter(Boolean);
+    if (!ids.length) throw new Error("返回结果里没有模型");
+    ids.sort();
+    fetchedModels = ids;
+    fillModelList();
+    toast("拉取到 " + ids.length + " 个模型，可下拉选择");
+    if (ids.indexOf(s.model) < 0 && ids.length) {
+      $("#fModel").value = ids[0];
+    }
+  } catch (e) {
+    toast("拉取失败：" + (e.message || e), 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "拉取列表";
+  }
+}
+
+/** 实际发一次请求，把结果和失败原因写进诊断框 */
+async function testConnection() {
+  var box = $("#diagBox");
+  var s = readSettingsForm();
+  var lines = [];
+  var paint = function () {
+    box.classList.remove("hidden");
+    box.textContent = lines.join("\n");
+    box.scrollTop = box.scrollHeight;
+  };
+
+  lines.push("Base URL : " + (s.base || "(空)"));
+  lines.push("协议     : " + (s.provider === "anthropic"
+    ? "Anthropic Messages"
+    : (s.apiKind === "responses" ? "OpenAI Responses" : "OpenAI Chat Completions")));
+  lines.push("模型     : " + (s.model || "(空)"));
+  lines.push("");
+  if (!s.key) { lines.push("✗ 还没填 API Key"); paint(); return; }
+  paint();
+
+  var base = String(s.base || "").replace(/\/+$/, "");
+  var modelsUrl = base + "/models";
+  var chatUrl = endpointFor(base, s.provider === "anthropic" ? "anthropic" : s.apiKind);
+
+  // [1/2] 先试 /models —— 快，且能顺带拿到模型清单
+  var t0 = Date.now();
+  try {
+    var r = await fetch(modelsUrl, { headers: headersFor(s) });
+    lines.push("[1/2] GET /models → HTTP " + r.status + "  (" + (Date.now() - t0) + "ms)");
+    if (r.ok) {
+      var d = await r.json();
+      var ids = (d.data || []).map(function (m) { return m.id; }).filter(Boolean);
+      lines.push("      ✓ 连接成功，返回 " + ids.length + " 个模型");
+      if (ids.length) lines.push("      示例: " + ids.slice(0, 6).join(", "));
+      fetchedModels = ids.slice().sort();
+      fillModelList();
+      lines.push("");
+      lines.push("可以直接保存了。");
+      paint();
+      return;
+    }
+    lines.push("      " + parseErrorText(await r.text(), r.status));
+    if (r.status !== 404 && r.status !== 405) {
+      lines.push(diagnose(r.status, modelsUrl));
+      paint();
+      return;
+    }
+    lines.push("      （该服务没实现 /models，改用一次最小对话请求验证）");
+    paint();
+  } catch (e) {
+    lines.push("[1/2] GET /models → 请求失败: " + e.message);
+    lines.push(diagnose(0, modelsUrl));
+    paint();
+    return;
+  }
+
+  // [2/2] 回退方案：真正发一次极短的对话请求
+  try {
+    var body;
+    if (s.provider === "anthropic") {
+      body = { model: s.model || "local", max_tokens: 8, messages: [{ role: "user", content: "hi" }] };
+    } else if (s.apiKind === "responses") {
+      body = {
+        model: s.model || "local", max_output_tokens: 16,
+        input: [{ role: "user", content: [{ type: "input_text", text: "hi" }] }]
+      };
+    } else {
+      body = { model: s.model || "local", messages: [{ role: "user", content: "hi" }], max_tokens: 8 };
+    }
+    body.stream = false;
+
+    var t1 = Date.now();
+    var r2 = await fetch(chatUrl, { method: "POST", headers: headersFor(s), body: JSON.stringify(body) });
+    lines.push("[2/2] POST " + chatUrl.replace(base, "") + " → HTTP " + r2.status + "  (" + (Date.now() - t1) + "ms)");
+    if (r2.ok) {
+      var j = await r2.json();
+      lines.push("      ✓ 对话接口可用");
+      lines.push("      返回片段: " + JSON.stringify(j).slice(0, 200));
+    } else {
+      lines.push("      " + parseErrorText(await r2.text(), r2.status));
+      lines.push(diagnose(r2.status, chatUrl));
+    }
+  } catch (e2) {
+    lines.push("[2/2] POST 请求失败: " + e2.message);
+    lines.push(diagnose(0, chatUrl));
+  }
+  paint();
+}
+
+/** 一键配置：填好表单后「立即保存」，不给「改完忘了点保存」留机会 */
+function applyQuickConfig(base, msg) {
+  draft.provider = "openai";
+  draft.apiKind = "chat";
+  $("#fBase").value = base;
+  if (!$("#fKey").value.trim()) $("#fKey").value = "sk-local";
+  if (!$("#fModel").value.trim()) $("#fModel").value = "local";
+  syncSeg("#segProvider", "openai");
+  syncSeg("#segApiKind", "chat");
+  syncProviderUI();
+  fillModelList();
+  state.settings = readSettingsForm();
+  draft = Object.assign({}, state.settings);
+  persist();
+  renderAll();
+  toast(msg || "已保存");
+}
+
+/** 检测当前页面是否由 serve.js 网关提供，并把手机地址回填 */
+async function setupQuickConfig() {
+  var field = $("#fieldQuick");
+  var desc = $("#quickDesc");
+  field.classList.remove("hidden");
+
+  var saved = "";
+  try { saved = localStorage.getItem("testchat.phone") || ""; } catch (e) { /* ignore */ }
+  if (saved) $("#fPhone").value = saved;
+
+  if (location.protocol !== "http:" && location.protocol !== "https:") {
+    desc.textContent = "当前是直接用 file:// 打开的。浏览器从这里直连手机基本会被 CORS 拦下，" +
+      "建议改用 testchat/serve.js 起本机网关，再用它给出的地址打开本页。";
+    return;
+  }
+
+  desc.textContent = "正在检测本机网关…";
+  try {
+    var r = await fetch(location.origin + "/__health", { cache: "no-store" });
+    var j = await r.json();
+    if (j && j.ok) {
+      desc.innerHTML = "✓ 已检测到本机网关，正在转发到 <b>" + escapeHtml(j.target) +
+        "</b>。点上面的「用本机网关」会自动填好地址。";
+      return;
+    }
+  } catch (e) { /* 不是网关提供的页面 */ }
+  desc.textContent = "本页不是由 testchat/serve.js 提供的。浏览器直连手机会受 CORS 限制；" +
+    "跑 node serve.js <手机IP>:8080 后，用 http://127.0.0.1:8787 打开即可绕开。";
+}
+
+/* =====================================================================
+ * 导出
+ * ===================================================================== */
+function exportMarkdown() {
+  var conv = activeConv();
+  if (!conv || !conv.messages.length) { toast("当前对话是空的"); return; }
+  var lines = ["# " + (conv.title || "对话"), ""];
+  conv.messages.forEach(function (m) {
+    if (m.error) { lines.push("> **错误**：" + m.error, ""); return; }
+    if (m.role === "user") {
+      lines.push("## 我", "");
+      (m.parts || []).forEach(function (p) {
+        if (p.type === "text") lines.push(p.text, "");
+        else if (p.type === "image") lines.push("![图片](data:" + p.mediaType + ";base64," + p.data + ")", "");
+      });
+    } else {
+      var sp = splitThink(m.text || "", false);
+      var th = (m.thinking || "") + sp.thinking;
+      lines.push("## AI" + (state.settings.model ? " (" + state.settings.model + ")" : ""), "");
+      // 思考过程放进折叠块，正文与推导分开
+      if (th) lines.push("<details><summary>思考过程</summary>", "", th, "", "</details>", "");
+      if (sp.answer) lines.push(sp.answer, "");
+    }
+  });
+  var blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  var a = el("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (conv.title || "chat").replace(/[\\/:*?"<>|]/g, "_").slice(0, 40) + ".md";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+  toast("已导出 Markdown");
+}
+
+/* =====================================================================
+ * 侧栏 / 主题
+ * ===================================================================== */
+function openSidebar() { $("#sidebar").classList.add("open"); }
+function closeSidebar() { $("#sidebar").classList.remove("open"); }
+
+/** 窄屏走抽屉浮层，宽屏走可收起的侧边页 —— 两种模式共用一个按钮 */
+function isNarrow() {
+  return window.matchMedia("(max-width:820px)").matches;
+}
+
+function applySidebar() {
+  var collapsed = !!state.settings.sideCollapsed;
+  var app = $("#app");
+  if (app) app.classList.toggle("collapsed", collapsed);
+  var btn = $("#btnMenu");
+  if (btn) btn.title = isNarrow() ? "菜单" : (collapsed ? "展开侧栏" : "收起侧栏");
+}
+
+function toggleSidebar() {
+  if (isNarrow()) {
+    $("#sidebar").classList.toggle("open");
+    return;
+  }
+  state.settings.sideCollapsed = !state.settings.sideCollapsed;
+  persist();
+  applySidebar();
+}
+
+/* =====================================================================
+ * 思考模式 / 推理挡位
+ * 挡位滑块是纯视觉的（不影响请求）；真正打开推理的是「思考」开关。
+ * ===================================================================== */
+var LVLS = ["low", "medium", "high", "xhigh", "max"];
+
+function applyThinkUI() {
+  var on = !!state.settings.think;
+  var btn = $("#btnThink");
+  if (btn) {
+    btn.classList.toggle("on", on);
+    btn.title = on ? "思考模式：开（模型会先推理再回答）" : "思考模式：关";
+  }
+  var wrap = $("#lvl");
+  if (!wrap) return;
+  wrap.classList.toggle("hidden", !on);
+  var i = Number(state.settings.lvl);
+  if (!(i >= 0 && i <= 4)) i = 1;
+  if ($("#lvlRange")) $("#lvlRange").value = i;
+  if ($("#lvlName")) $("#lvlName").textContent = LVLS[i];
+  wrap.classList.toggle("max", LVLS[i] === "max");
+}
+
+function toggleThink() {
+  var on = !state.settings.think;
+  state.settings.think = on;
+  if (on) {
+    // 真正让模型开始思考：把它翻译成已有的请求参数
+    if (state.settings.provider === "anthropic") {
+      if (!state.settings.thinking) state.settings.thinking = 4096;
+    } else if (!state.settings.effort) {
+      state.settings.effort = "medium";
+    }
+  } else {
+    if (state.settings.provider === "anthropic") state.settings.thinking = 0;
+    else state.settings.effort = "";
+  }
+  persist();
+  applyThinkUI();
+  toast(on ? "思考模式已开启" : "思考模式已关闭");
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.settings.theme;
+}
+
+/* =====================================================================
+ * 事件绑定
+ * ===================================================================== */
+function bind() {
+  var ta = $("#input");
+
+  ta.addEventListener("input", autoGrow);
+  ta.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  });
+  ta.addEventListener("paste", function (e) {
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    var files = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind === "file") {
+        var f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  });
+
+  $("#btnSend").onclick = send;
+  $("#btnNew").onclick = function () {
+    if (state.streaming) { toast("正在生成，请先停止"); return; }
+    newConversation();
+    closeSidebar();
+    ta.focus();
+  };
+  $("#btnAttach").onclick = function () { $("#fileInput").click(); };
+  $("#btnThink").onclick = toggleThink;
+  $("#lvlRange").oninput = function () {
+    state.settings.lvl = Number($("#lvlRange").value) || 0;
+    applyThinkUI();
+  };
+  $("#lvlRange").onchange = function () { persist(); };
+  $("#fileInput").onchange = function (e) {
+    addFiles(e.target.files);
+    e.target.value = "";
+  };
+  $("#btnClear").onclick = function () {
+    var c = activeConv();
+    if (!c || !c.messages.length) return;
+    if (state.streaming) { toast("正在生成，请先停止"); return; }
+    if (!confirm("清空当前对话的全部消息？")) return;
+    c.messages = [];
+    c.title = "新对话";
+    persist();
+    renderAll();
+  };
+  $("#btnExport").onclick = exportMarkdown;
+  $("#btnSettings").onclick = openSettings;
+  $("#btnSettings2").onclick = openSettings;
+  $("#chipModel").onclick = openSettings;
+  $("#btnMenu").onclick = toggleSidebar;
+  $("#btnTheme").onclick = function () {
+    state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
+    applyTheme();
+    persist();
+  };
+
+  // 代码块复制（事件委托）
+  $("#stream").addEventListener("click", function (e) {
+    var btn = e.target.closest(".copy-code");
+    if (!btn) return;
+    var code = btn.closest(".codeblock").querySelector("code");
+    if (code) copyText(code.textContent, "已复制代码");
+  });
+
+  // 设置弹窗（注意包装一层：直接把函数赋给 onclick 会把 Event 当成 skipGuard 传进去）
+  $("#btnCloseSettings").onclick = function () { closeSettings(); };
+  $("#btnCancel").onclick = function () { closeSettings(); };
+  $("#settingsMask").addEventListener("click", function (e) {
+    if (e.target === $("#settingsMask")) closeSettings();
+  });
+  $("#segProvider").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    var old = draft.provider;
+    draft.provider = b.dataset.v;
+    // Base URL 仍停留在另一家的默认值时，跟随服务商一起切换
+    if ($("#fBase").value.trim() === DEFAULT_BASE[old]) $("#fBase").value = DEFAULT_BASE[b.dataset.v];
+    // 模型仍是预设项时，跟着切到新服务手的首个预设
+    var curModel = $("#fModel").value.trim();
+    if (!curModel || (PRESETS[old] || []).indexOf(curModel) >= 0) {
+      $("#fModel").value = PRESETS[b.dataset.v][0];
+    }
+    syncSeg("#segProvider", b.dataset.v);
+    syncProviderUI();
+    fillModelList();
+  });
+  $("#segApiKind").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    draft.apiKind = b.dataset.v;
+    syncSeg("#segApiKind", b.dataset.v);
+  });
+  $("#fTemp").addEventListener("input", function () {
+    $("#fTempNum").value = $("#fTemp").value;
+    $("#tempVal").textContent = Number($("#fTemp").value).toFixed(2);
+  });
+  $("#fTempNum").addEventListener("input", function () {
+    $("#fTemp").value = $("#fTempNum").value;
+    $("#tempVal").textContent = Number($("#fTempNum").value || 0).toFixed(2);
+  });
+  $("#btnShowKey").onclick = function () {
+    var f = $("#fKey");
+    var show = f.type === "password";
+    f.type = show ? "text" : "password";
+    $("#btnShowKey").textContent = show ? "隐藏" : "显示";
+  };
+  $("#btnFetchModels").onclick = fetchModels;
+  $("#btnTest").onclick = testConnection;
+  $("#btnUseGateway").onclick = function () {
+    applyQuickConfig(location.origin + "/v1", "已保存：本机网关");
+  };
+  $("#btnUsePhone").onclick = function () {
+    var raw = $("#fPhone").value.trim();
+    if (!raw) { toast("先填手机地址，例如 192.168.1.23:8080"); return; }
+    var https = /^https:\/\//i.test(raw);
+    var hostport = raw.replace(/^https?:\/\//i, "").replace(/\/+$/, "").replace(/\/v1$/i, "");
+    try { localStorage.setItem("testchat.phone", hostport); } catch (e) { /* ignore */ }
+    applyQuickConfig((https ? "https://" : "http://") + hostport + "/v1", "已保存：" + hostport);
+  };
+  $("#btnSave").onclick = function () {
+    state.settings = readSettingsForm();
+    draft = null;
+    persist();
+    applyTheme();
+    applyThinkUI();
+    renderAll();
+    closeSettings();
+    toast("设置已保存");
+  };
+  $("#btnWipe").onclick = function () {
+    if (!confirm("删除所有对话记录？此操作不可撤销。")) return;
+    state.conversations = [];
+    newConversation(true);
+    persist();
+    renderAll();
+    closeSettings(true);
+    toast("已清空全部对话");
+  };
+  $("#btnReset").onclick = function () {
+    if (!confirm("恢复默认设置？（对话记录会保留）")) return;
+    var keepTheme = state.settings.theme;
+    state.settings = Object.assign({}, DEFAULTS, { theme: keepTheme });
+    persist();
+    openSettings();
+    toast("已恢复默认设置");
+  };
+
+  // 快捷键
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (!state.streaming) newConversation();
+    }
+    if (e.key === "Escape") closeSettings();
+  });
+
+  // 拖拽图片
+  var comp = $(".composer");
+  ["dragover", "drop"].forEach(function (ev) {
+    comp.addEventListener(ev, function (e) { e.preventDefault(); });
+  });
+  comp.addEventListener("drop", function (e) {
+    if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+  });
+
+  // 宽窄切换时同步状态：进入窄屏要收起抽屉，返回宽屏要恢复侧边页
+  window.addEventListener("resize", function () {
+    if (!isNarrow()) closeSidebar();
+    applySidebar();
+  });
+}
+
+/* =====================================================================
+ * 启动
+ * ===================================================================== */
+function init() {
+  loadState();
+  applyTheme();
+
+  if (!state.conversations.length) newConversation(true);
+  if (!activeConv()) state.activeId = state.conversations[0].id;
+
+  renderSuggests();
+  bind();
+  applySidebar();
+  applyThinkUI();
+  renderAll();
+  updateSendButton();
+  autoGrow();
+
+  // 首次使用：没有密钥就直接引导设置
+  if (!state.settings.key) {
+    setTimeout(function () {
+      openSettings();
+      toast("请先填入 API Key 开始使用", 3600);
+    }, 300);
+  }
+  $("#input").focus();
+}
+
+init();
+</script>
+</body>
+</html>
